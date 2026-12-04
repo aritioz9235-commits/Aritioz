@@ -36,7 +36,9 @@ import { useVoiceInput } from '@/hooks/use-voice-input';
 import type { VoiceLanguage } from '@/lib/voice-input';
 import { LocalProjects } from '@/components/local-projects';
 import { ThemesPanel } from '@/components/themes-panel';
+import { PluginsPanel } from '@/components/plugins-panel';
 import { parseWorkspaceTheme, type WorkspaceTheme } from '@/lib/workspace-theme';
+import { logout as endSession } from '@/lib/auth-api';
 
 let workspaceTheme: WorkspaceTheme = 'dark';
 function readWorkspaceTheme(): WorkspaceTheme {
@@ -64,7 +66,7 @@ export function AssistantResponse({ answer, error, loading }: { answer: string; 
 
 export function LaunchOSWorkspace() {
   const [mode, setMode] = useState<'chat' | 'work'>('chat');
-  const [view, setView] = useState<'conversation' | 'projects' | 'themes'>('conversation');
+  const [view, setView] = useState<'conversation' | 'projects' | 'themes' | 'plugins'>('conversation');
   const [prompt, setPrompt] = useState('');
   const voice = useVoiceInput(setPrompt);
   const [submitted, setSubmitted] = useState('');
@@ -123,6 +125,13 @@ export function LaunchOSWorkspace() {
     setView('conversation');
   }
 
+  async function logout() {
+    // The credential is an HttpOnly cookie, so clearing local display data is
+    // not enough to sign the user out.  Ask the API to expire it first.
+    await endSession();
+    window.location.assign('/login');
+  }
+
   async function selectImage(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -159,7 +168,7 @@ export function LaunchOSWorkspace() {
           <button className="sidebar-library"><span className="sidebar-icon-tile">{darkMode ? <BookOpen size={18} /> : <Library size={18} />}</span><span>Library</span><ChevronRight className="sidebar-row-arrow" size={16} aria-hidden="true" /></button>
           <button className="sidebar-projects" type="button" aria-current={view === 'projects' ? 'page' : undefined} onClick={(event) => { setView(projectsViewForClick(event.detail)); setSidebarOpen(false); }}><span className="sidebar-icon-tile"><FolderClosed size={18} /></span><span>Projects</span><ChevronRight className="sidebar-row-arrow" size={16} aria-hidden="true" /></button>
           <button className="sidebar-scheduled"><span className="sidebar-icon-tile"><Clock3 size={18} /></span><span>Scheduled</span><ChevronRight className="sidebar-row-arrow" size={16} aria-hidden="true" /></button>
-          <button className="sidebar-plugins"><span className="sidebar-icon-tile">{darkMode ? <Puzzle size={18} /> : <Blend size={18} />}</span><span>Plugins</span><ChevronRight className="sidebar-row-arrow" size={16} aria-hidden="true" /></button>
+          <button className="sidebar-plugins" type="button" aria-current={view === 'plugins' ? 'page' : undefined} onClick={() => { setView('plugins'); setSidebarOpen(false); }}><span className="sidebar-icon-tile">{darkMode ? <Puzzle size={18} /> : <Blend size={18} />}</span><span>Plugins</span><ChevronRight className="sidebar-row-arrow" size={16} aria-hidden="true" /></button>
           <button className="sidebar-sites"><span className="sidebar-icon-tile">{darkMode ? <LayoutGrid size={18} /> : <PanelsTopLeft size={18} />}</span><span>Sites</span><span className="chat-nav-new">NEW</span><ChevronRight className="sidebar-row-arrow" size={16} aria-hidden="true" /></button>
           <button className="sidebar-more"><span className="sidebar-icon-tile"><MoreHorizontal size={18} /></span><span>More</span><ChevronRight className="sidebar-row-arrow" size={16} aria-hidden="true" /></button>
         </nav>
@@ -184,7 +193,7 @@ export function LaunchOSWorkspace() {
             </div>
             <div className="account-panel-items account-panel-footer">
               <button type="button" onClick={() => setAccountNotice('Type your question in the chat to get help using Aritioz.')}><LifeBuoy /><span>Help</span><ChevronRight className="account-chevron" /></button>
-              <button type="button" onClick={() => setAccountNotice('No account sign-in is connected, so there is no session to log out of.')}><LogOut /><span>Log out</span></button>
+              <button type="button" onClick={logout}><LogOut /><span>Log out</span></button>
             </div>
             {accountNotice && <output className="account-notice">{accountNotice}</output>}
           </section>
@@ -205,7 +214,7 @@ export function LaunchOSWorkspace() {
           <button type="button" aria-pressed={mode === 'work'} className={mode === 'work' ? 'active' : ''} disabled={loading} onClick={() => setMode('work')}>Work</button>
         </fieldset>}
 
-        {view === 'projects' ? <LocalProjects /> : view === 'themes' ? <ThemesPanel theme={theme} onSelect={setTheme} onBack={() => setView('conversation')} /> : <div className="chat-canvas">
+        {view === 'projects' ? <LocalProjects /> : view === 'themes' ? <ThemesPanel theme={theme} onSelect={setTheme} onBack={() => setView('conversation')} /> : view === 'plugins' ? <PluginsPanel onBack={() => setView('conversation')} /> : <div className="chat-canvas">
           {submitted ? (
             <div className="chat-response" aria-live="polite">
               <div className="response-prompt">{submitted}</div>

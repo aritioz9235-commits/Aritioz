@@ -6,7 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import Settings
@@ -21,6 +21,7 @@ COMMANDS: dict[str, tuple[str, ...]] = {
     "build": ("npm", "run", "build"),
 }
 SENSITIVE_ENV_MARKERS = ("KEY", "TOKEN", "PASSWORD", "SECRET", "CREDENTIAL", "AUTHORIZATION")
+WORKSPACE_ACCESS_COOKIE = "aritioz_workspace_access"
 
 
 class SaveFileRequest(BaseModel):
@@ -72,15 +73,26 @@ def require_workspace_access(request: Request, config: Settings) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Workspace access is available only from this machine")
     if not allowed_origin(request, config):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Workspace requests must come from an allowed app origin")
-    supplied = request.headers.get("X-Workspace-Token", "")
+    # The header remains accepted for existing local API clients, but the
+    # browser receives the capability as an HttpOnly same-origin cookie.
+    supplied = request.cookies.get(WORKSPACE_ACCESS_COOKIE, "") or request.headers.get("X-Workspace-Token", "")
     if not supplied or not hmac.compare_digest(supplied, config.workspace_access_token):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Workspace access token is required")
 
 
 @router.get("/status")
-async def workspace_status(request: Request):
+async def workspace_status(request: Request, response: Response):
     config = request.app.state.settings
     root = root_for(config)
+    if root is not None and is_loopback_request(request) and allowed_origin(request, config):
+        response.set_cookie(
+            WORKSPACE_ACCESS_COOKIE,
+            config.workspace_access_token,
+            httponly=True,
+            samesite="lax",
+            secure=False,
+            path="/api/workspace",
+        )
     return {"enabled": root is not None, "root_name": root.name if root else None}
 
 

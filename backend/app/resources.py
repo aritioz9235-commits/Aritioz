@@ -11,10 +11,38 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import AuthenticatedUser, get_current_user
 from app.db import get_db
-from app.models import AIAgent, Project, Task, Workspace
+from app.models import AIAgent, OrganizationMember, Project, Task, Workspace, WorkspaceMember
 from app.tenancy import require_workspace_access
 
 router = APIRouter(tags=["resources"])
+
+
+@router.get("/api/dashboard")
+async def dashboard(user: AuthenticatedUser = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Return only workspaces and projects the authenticated user may access."""
+    workspaces = (
+        await db.execute(
+            select(Workspace)
+            .join(OrganizationMember, OrganizationMember.organization_id == Workspace.organization_id)
+            .outerjoin(WorkspaceMember, (WorkspaceMember.workspace_id == Workspace.id) & (WorkspaceMember.user_id == user.id))
+            .where((OrganizationMember.user_id == user.id) | (WorkspaceMember.user_id == user.id))
+            .distinct()
+            .order_by(Workspace.created_at.desc())
+        )
+    ).scalars().all()
+    workspace_ids = [item.id for item in workspaces]
+    projects = []
+    if workspace_ids:
+        projects = (
+            await db.execute(
+                select(Project).where(Project.workspace_id.in_(workspace_ids), Project.status != "archived").order_by(Project.created_at.desc()).limit(12)
+            )
+        ).scalars().all()
+    return {
+        "user": {"id": str(user.id), "email": user.email, "display_name": user.display_name},
+        "workspaces": [{"id": str(item.id), "name": item.name, "organization_id": str(item.organization_id)} for item in workspaces],
+        "projects": [public(item) for item in projects],
+    }
 
 
 def slugify(value: str) -> str:

@@ -29,6 +29,7 @@
     "build/**",
     "dist/**",
     "coverage/**",
+    ".codex-backups/**",
     "next-env.d.ts"
   ],
   "rules": {

@@ -9,7 +9,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("""
+    statements = """
     CREATE TABLE IF NOT EXISTS profiles (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
       bio text, timezone varchar(100), preferences jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -80,7 +80,10 @@ def upgrade() -> None:
       workspace_id uuid REFERENCES workspaces(id) ON DELETE CASCADE, user_id uuid REFERENCES users(id), action varchar(200) NOT NULL,
       resource_type varchar(100) NOT NULL, resource_id uuid, metadata jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now()
     );
-    """)
+    """
+    for statement in statements.split(";"):
+        if statement.strip():
+            op.execute(statement)
 
 
 def downgrade() -> None:

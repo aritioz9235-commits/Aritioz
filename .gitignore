@@ -36,6 +36,7 @@ yarn-error.log*
 !.env.example
 !backend/.env.example
 *.tsbuildinfo
+.codex-backups/
 
 # deployment and generated files
 .vercel

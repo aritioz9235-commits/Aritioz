@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""
     jwt_secret: str = ""
     jwt_access_token_expire_minutes: int = Field(default=60 * 24 * 7, ge=5, le=60 * 24 * 60)
+    # Auth cookies deliberately default to Secure outside local development.
+    # This cookie contains the signed access token and is never readable by JS.
+    session_cookie_secure: bool | None = None
     redis_url: str = ""
     redis_enabled: bool = True
     redis_cache_ttl_seconds: int = Field(default=60, ge=1, le=86400)
@@ -54,6 +57,22 @@ class Settings(BaseSettings):
     imagekit_private_key: str = ""
     imagekit_public_key: str = ""
     supabase_storage_bucket: str = "aritioz-files"
+    # Meta Instagram OAuth. These values are server-only and must never use a
+    # VITE_ or NEXT_PUBLIC_ prefix.
+    instagram_app_id: str = ""
+    instagram_app_secret: str = ""
+    instagram_redirect_uri: str = ""
+    instagram_api_version: str = "v21.0"
+    instagram_token_encryption_key: str = ""
+    instagram_webhook_verify_token: str = ""
+    # GitHub App user authorization. Keep all of these server-side.
+    github_app_id: str = ""
+    github_app_slug: str = ""
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    github_private_key_path: str = ""
+    github_redirect_uri: str = ""
+    github_token_encryption_key: str = ""
 
     ai_default_provider: str = "glm"
     ai_provider_order: str = "glm,qwen,deepseek,ollama"
@@ -116,6 +135,10 @@ class Settings(BaseSettings):
         if value.startswith("postgres://"):
             return "postgresql+asyncpg://" + value[len("postgres://"):]
         return value
+
+    @property
+    def auth_cookie_secure(self) -> bool:
+        return self.session_cookie_secure if self.session_cookie_secure is not None else self.app_env == "production"
 
 
 @lru_cache

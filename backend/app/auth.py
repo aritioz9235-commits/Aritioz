@@ -10,18 +10,19 @@ from dataclasses import dataclass
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.models import User
+from app.models import Organization, OrganizationMember, User, Workspace, WorkspaceMember
 from app.schemas import AuthResponse, AuthUserResponse, LoginRequest, SignUpRequest
 
 bearer = HTTPBearer(auto_error=False)
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 PASSWORD_ITERATIONS = 600_000
+SESSION_COOKIE_NAME = "aritioz_session"
 
 
 @dataclass(frozen=True)
@@ -32,10 +33,13 @@ class AuthenticatedUser:
     display_name: str | None = None
 
 
-def _token_from(credentials: HTTPAuthorizationCredentials | None) -> str:
-    if not credentials or credentials.scheme.lower() != "bearer":
+def _token_from(credentials: HTTPAuthorizationCredentials | None, request: Request) -> str:
+    if credentials and credentials.scheme.lower() == "bearer":
+        return credentials.credentials
+    cookie_token = request.cookies.get(SESSION_COOKIE_NAME)
+    if not cookie_token:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
-    return credentials.credentials
+    return cookie_token
 
 
 async def _decode(token: str, request: Request) -> dict[str, object]:
@@ -117,9 +121,27 @@ def _auth_response(user: User, request: Request) -> AuthResponse:
     )
 
 
+def _set_session_cookie(response: Response, token: str, request: Request) -> None:
+    """Issue the existing signed JWT in an HttpOnly, same-site cookie.
+
+    Bearer authentication remains supported for existing API clients; browser
+    clients use this cookie so a token is not exposed to local/session storage.
+    """
+    settings = request.app.state.settings
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        max_age=settings.jwt_access_token_expire_minutes * 60,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+
+
 @router.post("/signup", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 @router.post("/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-async def signup(payload: SignUpRequest, request: Request, db: AsyncSession = Depends(get_db)) -> AuthResponse:
+async def signup(payload: SignUpRequest, request: Request, response: Response, db: AsyncSession = Depends(get_db)) -> AuthResponse:
     existing = (await db.execute(select(User).where(User.email == payload.email))).scalar_one_or_none()
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An account with this email already exists")
@@ -130,17 +152,54 @@ async def signup(payload: SignUpRequest, request: Request, db: AsyncSession = De
         password_hash=_hash_password(payload.password),
     )
     db.add(user)
+    await db.flush()
+    # Every local account receives an isolated personal workspace. This makes
+    # the first project flow usable without weakening tenant authorization.
+    organization = Organization(
+        name=f"{payload.name}'s organization",
+        slug=f"personal-{uuid.uuid4().hex}",
+        owner_user_id=user.id,
+    )
+    db.add(organization)
+    await db.flush()
+    db.add(OrganizationMember(organization_id=organization.id, user_id=user.id, role="owner"))
+    workspace = Workspace(
+        organization_id=organization.id,
+        name="My workspace",
+        slug="my-workspace",
+        description="Personal workspace",
+        created_by=user.id,
+    )
+    db.add(workspace)
+    await db.flush()
+    db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role="owner"))
     await db.commit()
     await db.refresh(user)
-    return _auth_response(user, request)
+    auth = _auth_response(user, request)
+    _set_session_cookie(response, auth.access_token, request)
+    return auth
 
 
 @router.post("/login", response_model=AuthResponse)
-async def login(payload: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)) -> AuthResponse:
+async def login(payload: LoginRequest, request: Request, response: Response, db: AsyncSession = Depends(get_db)) -> AuthResponse:
     user = (await db.execute(select(User).where(User.email == payload.email))).scalar_one_or_none()
     if user is None or not _verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
-    return _auth_response(user, request)
+    auth = _auth_response(user, request)
+    _set_session_cookie(response, auth.access_token, request)
+    return auth
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(request: Request, response: Response) -> None:
+    """End the browser session by expiring the HttpOnly auth cookie."""
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=request.app.state.settings.auth_cookie_secure,
+        samesite="lax",
+    )
 
 
 async def get_current_user(
@@ -148,7 +207,7 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: AsyncSession = Depends(get_db),
 ) -> AuthenticatedUser:
-    claims = await _decode(_token_from(credentials), request)
+    claims = await _decode(_token_from(credentials, request), request)
     subject = claims.get("sub")
     if not isinstance(subject, str):
         raise HTTPException(status_code=401, detail="Invalid authentication token")

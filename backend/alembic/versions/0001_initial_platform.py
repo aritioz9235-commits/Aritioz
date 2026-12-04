@@ -12,9 +12,11 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
-    op.execute("CREATE EXTENSION IF NOT EXISTS vector")
-    op.execute("""
-    CREATE TABLE users (
+    statements = """
+    -- A local developer database can predate Alembic and already contain the
+    -- users table.  Keep that data intact while creating the remaining
+    -- platform schema.
+    CREATE TABLE IF NOT EXISTS users (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), auth_user_id uuid NOT NULL UNIQUE,
       email varchar(320) NOT NULL, display_name varchar(200), avatar_url varchar(2048),
       created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
@@ -77,11 +79,13 @@ def upgrade() -> None:
     CREATE TABLE document_chunks (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
       workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, file_id uuid REFERENCES files(id) ON DELETE CASCADE,
-      source_type varchar(100) NOT NULL, source_id varchar(500), content text NOT NULL, embedding vector(1536), metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+      source_type varchar(100) NOT NULL, source_id varchar(500), content text NOT NULL, embedding jsonb, metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
       created_at timestamptz NOT NULL DEFAULT now()
     ); CREATE INDEX ix_chunks_org_workspace ON document_chunks(organization_id, workspace_id);
-    CREATE INDEX ix_chunks_embedding ON document_chunks USING hnsw (embedding vector_cosine_ops);
-    """)
+    """
+    for statement in statements.split(";"):
+        if statement.strip():
+            op.execute(statement)
 
 
 def downgrade() -> None:

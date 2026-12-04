@@ -29,6 +29,36 @@ class User(TimestampMixin, Base):
     password_hash: Mapped[str | None] = mapped_column(String(256))
 
 
+class InstagramConnection(TimestampMixin, Base):
+    """One encrypted Meta Instagram Professional connection per Aritioz user."""
+    __tablename__ = "instagram_connections"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    instagram_account_id: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    username: Mapped[str] = mapped_column(String(100))
+    profile_picture_url: Mapped[str | None] = mapped_column(String(2048))
+    encrypted_access_token: Mapped[str] = mapped_column(Text)
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    granted_permissions: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    status: Mapped[str] = mapped_column(String(30), default="connected", index=True)
+
+
+class GitHubConnection(TimestampMixin, Base):
+    """One GitHub App authorization per Aritioz user; secrets are encrypted."""
+    __tablename__ = "github_connections"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    github_user_id: Mapped[str] = mapped_column(String(100), unique=True, index=True)
+    username: Mapped[str] = mapped_column(String(255))
+    avatar_url: Mapped[str | None] = mapped_column(String(2048))
+    installation_id: Mapped[str | None] = mapped_column(String(100), index=True)
+    encrypted_access_token: Mapped[str] = mapped_column(Text)
+    encrypted_refresh_token: Mapped[str | None] = mapped_column(Text)
+    token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refresh_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(30), default="connected", index=True)
+
+
 class Profile(TimestampMixin, Base):
     __tablename__ = "profiles"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

@@ -26,6 +26,11 @@ python3 -m pip install --target .venv/lib/python3.12/site-packages -r backend/re
 For the backend, copy `backend/.env.example` to `backend/.env` and fill in
 local credentials. Never commit real secrets or API keys.
 
+If login or registration reports that the database is unavailable, verify the
+configured `DATABASE_URL` with `GET /health/database`. A local PostgreSQL
+installation commonly listens on port `5432`; the URL must also include the
+credentials accepted by that database.
+
 ### Email/password authentication
 
 The login and registration dialogs use the backend's JWT endpoints and the
@@ -39,7 +44,9 @@ cd backend
 
 Generate the JWT secret with `openssl rand -hex 32`. It must remain server-side;
 do not add it to a `NEXT_PUBLIC_` variable. New accounts are stored with a
-PBKDF2 password hash and receive a seven-day bearer token by default.
+PBKDF2 password hash. Browser sessions use the existing signed JWT in a
+seven-day `HttpOnly`, `SameSite=Lax` cookie; the JWT is still accepted as a
+bearer token for non-browser API clients.
 
 ## Checks
 

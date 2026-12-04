@@ -23,7 +23,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { LaunchOSWorkspace } from '@/components/launchos-workspace';
 import { useDoubleClickBack } from '@/hooks/use-double-click-back';
 import { navigateWorkspaceBack } from '@/lib/double-click-back';
-import { login, saveSession, signup } from '@/lib/auth-api';
+import { getSession, login, saveSession, signup } from '@/lib/auth-api';
 
 export default function Home() {
   const router = useRouter();
@@ -54,17 +54,18 @@ export default function Home() {
 
   const onWorkspaceOpenChange = useCallback((open: boolean) => {
     if (open) {
-      const entry =
-        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      workspaceEntry.current = entry;
-      window.history.pushState({ ...window.history.state, aritiozWorkspace: entry }, '', window.location.href);
-      setWorkspaceOpen(true);
-    } else {
+      if (!getSession()) {
+        setLoginOpen(true);
+        return;
+      }
+      router.push('/dashboard');
+      return;
+    }
+    if (!open) {
+      if (!workspaceOpen) return;
       goBack();
     }
-  }, [goBack]);
+  }, [goBack, router, workspaceOpen]);
 
   const onLogin = async (event: { preventDefault: () => void; currentTarget: HTMLFormElement }) => {
     event.preventDefault();
@@ -77,7 +78,7 @@ export default function Home() {
       const session = await login({ email: typeof email === 'string' ? email : '', password: typeof password === 'string' ? password : '' });
       saveSession(session, fields.get('remember') === 'on');
       setLoginOpen(false);
-      onWorkspaceOpenChange(true);
+      router.replace('/dashboard');
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : 'Unable to log in.');
     } finally {
@@ -107,7 +108,7 @@ export default function Home() {
       const session = await signup({ name: typeof name === 'string' ? name : '', email: typeof email === 'string' ? email : '', password });
       saveSession(session, true);
       setRegisterOpen(false);
-      onWorkspaceOpenChange(true);
+      router.replace('/dashboard');
     } catch (error) {
       setAuthError(error instanceof Error ? error.message : 'Unable to create an account.');
     } finally {
@@ -142,9 +143,6 @@ export default function Home() {
             <button className="header-register" type="button" onClick={() => setRegisterOpen(true)}>
               Register
             </button>
-            <DialogTrigger className="header-cta">
-              Start a project <ArrowUpRight size={15} />
-            </DialogTrigger>
           </div>
         </header>
 
@@ -322,11 +320,6 @@ export default function Home() {
         />
         <div className="contact-banner">
           <h2>Your Aritioz workspace starts here.</h2>
-        </div>
-        <div className="shell contact-cta">
-          <DialogTrigger className="button button-primary">
-            Start a project <ArrowUpRight size={17} />
-          </DialogTrigger>
         </div>
         <DialogContent className="project-dialog" showCloseButton={false} onDoubleClick={onWorkspaceDoubleClick}>
           <div className="project-dialog-topbar">

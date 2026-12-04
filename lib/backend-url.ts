@@ -7,7 +7,7 @@ const LOCAL_BACKEND_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
  * browser, that URL points at the visitor's computer, not the server running
  * Aritioz, so use the current origin for non-local pages instead.
  */
-export function getBackendBaseUrl(configuredUrl = process.env.NEXT_PUBLIC_AI_BACKEND_URL ?? '') {
+export function getBackendBaseUrl(configuredUrl = import.meta.env.VITE_AI_BACKEND_URL ?? '') {
   const configured = configuredUrl.trim().replace(/\/$/, '');
   if (typeof window === 'undefined') return configured;
 

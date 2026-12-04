@@ -13,7 +13,7 @@ interface ErrorEnvelope {
 
 export async function sendChatMessage(
   message: string,
-  backendBaseUrl = process.env.NEXT_PUBLIC_AI_BACKEND_URL ?? '',
+  backendBaseUrl = import.meta.env.VITE_AI_BACKEND_URL ?? '',
   signal?: AbortSignal,
   imageUrl?: string,
   mode: 'chat' | 'work' = 'chat',

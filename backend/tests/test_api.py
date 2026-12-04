@@ -81,6 +81,34 @@ async def test_health(settings: Settings) -> None:
 
 
 @pytest.mark.anyio
+async def test_database_health_returns_503_when_database_is_not_configured(settings: Settings) -> None:
+    settings.database_url = ""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings=settings, providers={})),
+        base_url="http://test",
+    ) as client:
+        response = await client.get("/health/database")
+    assert response.status_code == 503
+    assert response.json() == {
+        "error": {"code": "DATABASE_UNAVAILABLE", "message": "Database is not configured"},
+    }
+
+
+@pytest.mark.anyio
+async def test_logout_expires_the_http_only_session_cookie(settings: Settings) -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings=settings, providers={})),
+        base_url="http://test",
+    ) as client:
+        response = await client.post("/api/auth/logout")
+    assert response.status_code == 204
+    cookie = response.headers["set-cookie"]
+    assert "aritioz_session=" in cookie
+    assert "HttpOnly" in cookie
+    assert "SameSite=lax" in cookie
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(
     ("payload", "expected_status"),
     [
@@ -108,6 +136,22 @@ async def test_workspace_is_disabled_in_production(tmp_path) -> None:
     ) as client:
         response = await client.get("/api/workspace/status")
     assert response.json() == {"enabled": False, "root_name": None}
+
+
+@pytest.mark.anyio
+async def test_workspace_status_issues_an_http_only_local_capability_cookie(settings: Settings, tmp_path) -> None:
+    settings.workspace_root = str(tmp_path)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings=settings, providers={})),
+        base_url="http://test",
+    ) as client:
+        status_response = await client.get("/api/workspace/status", headers={"Origin": "http://localhost:3000"})
+        files_response = await client.get("/api/workspace/files", headers={"Origin": "http://localhost:3000"})
+    assert status_response.status_code == 200
+    assert "aritioz_workspace_access=" in status_response.headers["set-cookie"]
+    assert "HttpOnly" in status_response.headers["set-cookie"]
+    assert "SameSite=lax" in status_response.headers["set-cookie"]
+    assert files_response.status_code == 200
 
 
 @pytest.mark.anyio
